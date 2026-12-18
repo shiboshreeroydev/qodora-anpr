@@ -1,5 +1,16 @@
 # Qodora ANPR — Automatic Number Plate Recognition
 
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Flask](https://img.shields.io/badge/Flask-3.x-000000?logo=flask&logoColor=white)
+![OpenCV](https://img.shields.io/badge/OpenCV-4.x-5C3EE8?logo=opencv&logoColor=white)
+![Tesseract OCR](https://img.shields.io/badge/Tesseract-OCR-4285F4?logo=google&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite&logoColor=white)
+![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-0078D6)
+
+| Indian plate sample | Bangladesh plate sample |
+|---|---|
+| ![Indian plate sample](samples/car_india_KA01MJ7284.jpg) | ![Bangladesh plate sample](samples/car_bd_dhaka_metro_ga.jpg) |
+
 Real-world ANPR system for parking / gate / society entry: **Python + OpenCV +
 Flask + SQLite**, dark navy neon dashboard (Camera ONLINE, detected plate
 display, recognised text, confidence, vehicle status, timestamp, recent
