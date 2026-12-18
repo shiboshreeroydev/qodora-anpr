@@ -13,7 +13,12 @@ function showResult(r) {
   if ($('timestamp')) $('timestamp').textContent = r.timestamp || '—';
   if ($('gate-reason')) $('gate-reason').textContent =
     [r.gate_reason, r.duplicate ? 'Duplicate scan suppressed.' : '',
-     r.ocr_error || '', 'Method: ' + (r.method || '-') + ' · OCR: ' + (r.ocr_engine || '-')]
+     r.ocr_error || '',
+     'Method: ' + (r.method || '-') +
+       (r.yolo_confidence !== null && r.yolo_confidence !== undefined
+         ? ' (YOLO ' + Math.round(r.yolo_confidence * 100) + '%)' : '') +
+       ' · OCR: ' + (r.ocr_engine || '-'),
+     (r.method !== 'yolo' && r.yolo_error) ? 'YOLO: ' + r.yolo_error : '']
     .filter(Boolean).join('  |  ');
   if ($('barrier')) $('barrier').classList.toggle('open', r.gate_decision === 'ALLOWED' && !r.duplicate);
   if ($('annotated') && r.annotated_image) { $('annotated').src = r.annotated_image; $('annotated').style.display = 'block'; }
