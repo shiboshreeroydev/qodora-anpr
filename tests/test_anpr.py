@@ -121,7 +121,9 @@ class TestDetectionPipeline(unittest.TestCase):
             self.skipTest("run samples/generate_samples.py first")
         image = cv2.imread(path)
         found = detect_plate(image)
-        result = read_plate(found["roi"])
+        # Pipeline contract: OCR votes over candidate crops (tight+padded);
+        # a YOLO box alone can clip close-up plate edges.
+        result = read_plate(found["rois"])
         print(f"\n[ocr] raw={result['raw_text']!r} "
               f"plate={result['plate']!r} conf={result['confidence']}")
         self.assertEqual(result["plate"], "KA01MJ7284")
@@ -249,6 +251,80 @@ class TestAPI(unittest.TestCase):
         r = self.client.get("/export.csv")
         self.assertEqual(r.status_code, 200)
         self.assertIn(b"plate", r.data.splitlines()[0])
+
+
+class TestYoloEngine(unittest.TestCase):
+    """Engine selection / fallback / status - passes without weights."""
+
+    def setUp(self):
+        self.image = cv2.imread(
+            os.path.join(SAMPLES, "car_india_KA01MJ7284.jpg"))
+        self.assertIsNotNone(self.image)
+
+    def test_yolo_status_shape(self):
+        from anpr.yolo_detector import yolo_status
+        status = yolo_status()
+        for key in ("model", "license", "weights_present",
+                    "runtime_present", "ready", "detail"):
+            self.assertIn(key, status)
+        self.assertEqual(status["license"], "AGPL-3.0")
+        print(f"\n[yolo status] ready={status['ready']} "
+              f"weights={status['weights_file']} "
+              f"runtime={status['runtime']}")
+
+    def test_classical_engine_never_uses_yolo(self):
+        found = detect_plate(self.image, engine="classical")
+        self.assertIn(found["method"], ("haar", "contour", "full-frame"))
+        self.assertIsNone(found["yolo_confidence"])
+        self.assertEqual(found["engine"], "classical")
+
+    def test_missing_weights_fall_back_honestly(self):
+        from unittest import mock
+        import anpr.yolo_detector as yd
+        with mock.patch.object(
+                yd, "weights_path",
+                return_value="/nonexistent/plate_yolo.onnx"):
+            found = detect_plate(self.image, engine="auto")
+        # Classical fallback ran; YOLO absence is reported, not faked.
+        self.assertIn(found["method"], ("haar", "contour", "full-frame"))
+        self.assertIsNone(found["yolo_confidence"])
+        self.assertIn("not downloaded", found["yolo_error"])
+
+    def test_yolo_only_missing_weights_full_frame(self):
+        from unittest import mock
+        import anpr.yolo_detector as yd
+        with mock.patch.object(
+                yd, "weights_path",
+                return_value="/nonexistent/plate_yolo.onnx"):
+            found = detect_plate(self.image, engine="yolo")
+        self.assertEqual(found["method"], "full-frame")
+        self.assertIn("not downloaded", found["yolo_error"])
+
+    def test_mock_yolo_multiple_plates_sorted(self):
+        from unittest import mock
+        import anpr.yolo_detector as yd
+        fake = [{"bbox": (100, 100, 300, 80), "confidence": 0.91},
+                {"bbox": (500, 200, 280, 75), "confidence": 0.62}]
+        with mock.patch.object(yd, "detect_yolo", return_value=fake):
+            found = detect_plate(self.image, engine="auto",
+                                 yolo_confidence=0.35)
+        self.assertEqual(found["method"], "yolo")
+        self.assertEqual(found["bbox"], (100, 100, 300, 80))
+        self.assertAlmostEqual(found["yolo_confidence"], 0.91)
+        self.assertEqual(len(found["detections"]), 2)
+        self.assertGreaterEqual(len(found["rois"]), 2)
+
+    def test_real_yolo_if_weights_present(self):
+        from anpr.yolo_detector import yolo_status
+        if not yolo_status()["ready"]:
+            self.skipTest("YOLO weights/runtime not present in this "
+                          "environment - real inference not faked")
+        found = detect_plate(self.image, engine="yolo",
+                             yolo_confidence=0.35)
+        print(f"\n[real yolo] method={found['method']} "
+              f"bbox={found['bbox']} conf={found['yolo_confidence']}")
+        self.assertEqual(found["method"], "yolo")
+        self.assertGreater(found["yolo_confidence"], 0.35)
 
 
 if __name__ == "__main__":
