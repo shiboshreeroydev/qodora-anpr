@@ -6,3 +6,5 @@ data/*.db
 uploads/*.jpg
 uploads/*.png
 models/*.pt
+models/*.onnx
+models/*.part
