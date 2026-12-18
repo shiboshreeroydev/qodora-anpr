@@ -1,0 +1,10 @@
+Flask>=3.0,<4.0
+opencv-python>=4.8,<5.0
+numpy>=1.26,<3.0
+Pillow>=10.0,<12.0
+pytesseract>=0.3.10,<0.4
+python-dotenv>=1.0,<2.0
+# Optional (only if you select EasyOCR in Settings):
+# easyocr
+# Optional (only if you drop a YOLO plate model in models/plate_yolo.pt):
+# ultralytics
