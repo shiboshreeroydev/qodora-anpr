@@ -11,7 +11,15 @@
       <option value="tesseract" {{ 'selected' if settings.ocr_engine=='tesseract' }}>Tesseract (recommended)</option>
       <option value="easyocr" {{ 'selected' if settings.ocr_engine=='easyocr' }}>EasyOCR (optional, pip install easyocr)</option>
     </select>
-    <label>Confidence threshold % (below = manual check, barrier stays closed)</label>
+    <label>Plate detector engine</label>
+    <select name="detector_engine">
+      <option value="auto" {{ 'selected' if settings.detector_engine=='auto' }}>Auto — YOLO first, classical fallback (recommended)</option>
+      <option value="yolo" {{ 'selected' if settings.detector_engine=='yolo' }}>YOLO only</option>
+      <option value="classical" {{ 'selected' if settings.detector_engine=='classical' }}>Classical OpenCV only (Haar/contour, v1.0)</option>
+    </select>
+    <label>YOLO confidence threshold (0.05–0.95, default 0.35)</label>
+    <input name="yolo_confidence_threshold" type="number" min="0.05" max="0.95" step="0.05" value="{{ settings.yolo_confidence_threshold }}">
+    <label>OCR confidence threshold % (below = manual check, barrier stays closed)</label>
     <input name="confidence_threshold" type="number" min="0" max="100" value="{{ settings.confidence_threshold }}">
     <label>Duplicate-scan suppression window (seconds)</label>
     <input name="duplicate_window_sec" type="number" min="0" value="{{ settings.duplicate_window_sec }}">
@@ -27,6 +35,21 @@
 </section>
 <section>
   <div class="card">
+    <h3>🎯 YOLO Plate Detector</h3>
+    <p class="muted">Model: {{ yolo.model }} ({{ yolo.license }})<br>
+    {% if yolo.ready %}✅ <b>YOLO ready</b> — {{ yolo.weights_file }} ({{ yolo.weights_size_mb }} MB), runtime {{ yolo.runtime }}, engine {{ yolo.active_engine }}
+    {% elif yolo.weights_present %}⚠ Weights present ({{ yolo.weights_file }}) but runtime missing. {{ yolo.detail }}
+    {% else %}⚠ {{ yolo.detail }}{% endif %}</p>
+    {% if not yolo.weights_present %}
+    <form method="post">
+      <button name="action" value="download_yolo">⬇ Download YOLO model (12.3 MB, SHA256-verified)</button>
+    </form>
+    <p class="muted small">Also needs ONNX Runtime: run <b>install_yolo.bat</b> once (installs runtime + model). Model source: <a href="{{ yolo.model_page }}" target="_blank" rel="noopener">Hugging Face</a> — weights are AGPL-3.0, fetched from the official page, not bundled. See models/README.md.</p>
+    {% else %}
+    <p class="muted small">Source: <a href="{{ yolo.model_page }}" target="_blank" rel="noopener">{{ yolo.model_page }}</a> · AGPL-3.0 · see models/README.md for attribution.</p>
+    {% endif %}
+  </div>
+  <div class="card" style="margin-top:16px">
     <h3>📡 Server Camera</h3>
     <p class="muted">Status: {{ 'running (' + (camera.source|string) + ')' if camera.running else 'stopped' }}{% if camera.error %} — {{ camera.error }}{% endif %}</p>
     <form method="post" class="row">
