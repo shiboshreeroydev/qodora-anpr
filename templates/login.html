@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block title %}Login - Qodora ANPR{% endblock %}
+{% block content %}
+<div class="card login-wrap">
+  <h2>🔐 Operator Login</h2>
+  {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+  <form method="post">
+    <label>Username</label><input name="username" required autofocus>
+    <label>Password</label><input name="password" type="password" required>
+    <button style="width:100%">Login</button>
+  </form>
+  <p class="muted small">First run default: <b>admin / Admin@123</b> — you will be forced to change it.</p>
+</div>{% endblock %}

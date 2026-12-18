@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% block title %}Vehicles - Qodora ANPR{% endblock %}
+{% block content %}
+<section class="card">
+  <h3>🚗 Vehicle Registry (Whitelist / Blacklist)</h3>
+  {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+  <form method="post">
+    <div class="row">
+      <div><label>Plate *</label><input name="plate" placeholder="KA01MJ7284 or DHAKAMETROGA111234" required></div>
+      <div><label>Owner</label><input name="owner"></div>
+      <div><label>Type</label><select name="vehicle_type"><option>Car</option><option>SUV</option><option>Motorcycle</option><option>Truck</option><option>Bus</option><option>Van</option></select></div>
+      <div><label>List</label><select name="list_type"><option value="whitelist">Whitelist (allow)</option><option value="blacklist">Blacklist (deny)</option></select></div>
+      <div><label>Expiry (optional)</label><input name="expiry" type="date"></div>
+      <div><label>Notes</label><input name="notes"></div>
+      <button style="flex:0 0 auto">Add / Update</button>
+    </div>
+  </form>
+  <form method="get" class="row">
+    <input name="q" value="{{ q }}" placeholder="Search plate or owner…">
+    <button class="secondary" style="flex:0 0 auto">Search</button>
+  </form>
+  <table><thead><tr><th>Plate</th><th>Owner</th><th>Type</th><th>List</th><th>Expiry</th><th>Notes</th><th></th></tr></thead>
+  <tbody>{% for v in vehicles %}
+    <tr><td><b>{{ v.plate }}</b></td><td>{{ v.owner }}</td><td>{{ v.vehicle_type }}</td>
+    <td><span class="badge {{ 'allowed' if v.list_type=='whitelist' else 'denied' }}">{{ v.list_type }}</span></td>
+    <td>{{ v.expiry or '—' }}</td><td class="muted small">{{ v.notes }}</td>
+    <td><form method="post" action="{{ url_for('vehicle_delete', vehicle_id=v.id) }}" onsubmit="return confirm('Delete {{ v.plate }}?')"><button class="danger">Delete</button></form></td></tr>
+  {% else %}<tr><td colspan="7" class="muted">No vehicles registered.</td></tr>{% endfor %}</tbody></table>
+  <p class="muted small">Demo seed vehicles are labelled “DEMO” in Notes — delete them or use Settings → Clear demo data before real use.</p>
+</section>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block title %}Logs - Qodora ANPR{% endblock %}
+{% block content %}
+<section class="card">
+  <h3>🗓 Detection Logs</h3>
+  <form method="get" class="row">
+    <div><label>Plate</label><input name="plate" value="{{ filters.plate }}"></div>
+    <div><label>Date</label><input name="date" type="date" value="{{ filters.date }}"></div>
+    <div><label>Status</label><select name="status">
+      <option value="">All</option>
+      {% for s in ['Valid','Invalid','Unknown'] %}<option {{ 'selected' if filters.status==s }}>{{ s }}</option>{% endfor %}</select></div>
+    <div><label>Gate</label><select name="decision">
+      <option value="">All</option>
+      {% for s in ['ALLOWED','DENIED','UNKNOWN'] %}<option {{ 'selected' if filters.decision==s }}>{{ s }}</option>{% endfor %}</select></div>
+    <button style="flex:0 0 auto">Filter</button>
+    <a class="btn secondary" style="flex:0 0 auto" href="{{ url_for('export_csv', **filters) }}">⬇ CSV Export</a>
+  </form>
+  <table><thead><tr><th>Time</th><th>Plate</th><th>Confidence</th><th>Status</th><th>Gate</th><th>Dir</th><th>Source</th><th>Method</th><th>Photo</th></tr></thead>
+  <tbody>{% for d in detections %}
+    <tr><td>{{ d.created_at }}</td><td><b>{{ d.formatted or d.plate }}</b></td>
+    <td>{{ (d.confidence|string + '%') if d.confidence is not none else '—' }}</td>
+    <td><span class="badge {{ d.status|lower }}">{{ d.status }}</span></td>
+    <td><span class="badge {{ d.gate_decision|lower }}">{{ d.gate_decision }}</span></td>
+    <td>{{ d.direction }}</td><td>{{ d.source }}</td><td>{{ d.method }}</td>
+    <td>{% if d.image_path %}<a href="/uploads/{{ d.image_path }}" target="_blank">view</a>{% else %}—{% endif %}</td></tr>
+  {% else %}<tr><td colspan="9" class="muted">No detections match.</td></tr>{% endfor %}</tbody></table>
+</section>
+{% endblock %}

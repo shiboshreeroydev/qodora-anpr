@@ -1,0 +1,43 @@
+{% extends "base.html" %}{% block title %}Live Camera - Qodora ANPR{% endblock %}
+{% block content %}
+<div class="cols">
+  <section class="card">
+    <h3>🎥 Browser Webcam (this PC / phone)</h3>
+    <video class="preview" id="webcam" autoplay playsinline muted></video>
+    <canvas id="snap" style="display:none"></canvas>
+    <p></p><div class="row">
+      <button id="cam-on">Start Webcam</button>
+      <button id="cam-scan" class="secondary">📸 Scan Now</button>
+      <button id="cam-auto" class="secondary">▶ Auto-scan: OFF</button>
+    </div>
+    <p class="muted small">Auto-scan captures a frame every 5 seconds. Duplicate scans of the same plate are suppressed (Settings).</p>
+  </section>
+  <section class="card">
+    <h3>📡 Server Camera / RTSP (CCTV)</h3>
+    <img class="preview" id="server-feed" src="{{ url_for('video_feed') }}" alt="Server camera feed">
+    <p></p>
+    <label>Camera source — webcam index (0, 1) or RTSP URL</label>
+    <input id="camera-source" value="{{ settings.camera_source }}" placeholder="0 or rtsp://user:pass@192.168.1.64:554/stream1">
+    <div class="row">
+      <button id="server-start">Start Server Camera</button>
+      <button id="server-stop" class="secondary">Stop</button>
+      <button id="server-scan" class="secondary">📸 Scan Frame</button>
+    </div>
+    <p class="muted small" id="camera-status">Status: {{ 'running (' + (camera.source|string) + ')' if camera.running else 'stopped' }}{% if camera.error %} — {{ camera.error }}{% endif %}</p>
+  </section>
+</div>
+<section class="card" style="margin-top:16px">
+  <h3>Detected Number Plate</h3>
+  <div class="plate-display" id="plate-display">— — —</div>
+  <div class="grid" style="margin-top:14px">
+    <div><div class="muted small">Recognised Text</div><div class="big green" id="rec-text" style="font-size:26px">—</div></div>
+    <div><div class="muted small">Confidence</div><div class="big yellow" id="confidence" style="font-size:26px">—</div></div>
+    <div><div class="muted small">Vehicle Status</div><div id="vehicle-status">—</div></div>
+    <div><div class="muted small">Timestamp</div><div id="timestamp">—</div></div>
+  </div>
+  <p class="muted small" id="gate-reason"></p>
+  <div class="barrier-wrap"><div class="barrier" id="barrier"></div></div>
+  <img class="preview" id="annotated" alt="" style="display:none">
+  <img class="preview" id="crop" alt="" style="display:none;margin-top:10px">
+</section>
+{% endblock %}

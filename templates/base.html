@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Qodora ANPR{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head><body>
+<header>
+  <div class="logo">📷 QODORA <span>ANPR</span></div>
+  <div class="muted">Automatic Number Plate Recognition System</div>
+  {% if session.get('user') %}
+  <nav>
+    <a href="{{ url_for('dashboard') }}">Dashboard</a>
+    <a href="{{ url_for('live') }}">Live Camera</a>
+    <a href="{{ url_for('vehicles') }}">Vehicles</a>
+    <a href="{{ url_for('logs') }}">Logs</a>
+    <a href="{{ url_for('settings_page') }}">Settings</a>
+    <a href="{{ url_for('logout') }}">Logout ({{ session['user'] }})</a>
+  </nav>
+  <div class="online"><span class="dot"></span>Camera ONLINE</div>
+  {% endif %}
+</header>
+<main>{% block content %}{% endblock %}</main>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body></html>

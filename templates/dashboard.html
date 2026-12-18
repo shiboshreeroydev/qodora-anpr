@@ -1,0 +1,64 @@
+{% extends "base.html" %}{% block title %}Dashboard - Qodora ANPR{% endblock %}
+{% block content %}
+{% if not ocr_ready %}
+<div class="alert">⚠ <b>Tesseract OCR not found on this PC.</b> Plate detection runs, but reading plate text needs Tesseract installed — see README (Windows steps). Confidence is never faked; without OCR it shows “—”.</div>
+{% endif %}
+<div class="grid">
+  <div class="card"><h3>Today Total</h3><div class="big cyan" id="stat-total">{{ stats.today_total }}</div></div>
+  <div class="card"><h3>✅ Allowed</h3><div class="big green" id="stat-allowed">{{ stats.allowed }}</div></div>
+  <div class="card"><h3>⛔ Denied</h3><div class="big red" id="stat-denied">{{ stats.denied }}</div></div>
+  <div class="card"><h3>Unique Vehicles</h3><div class="big" id="stat-unique">{{ stats.unique_vehicles }}</div></div>
+  <div class="card"><h3>Currently Inside</h3><div class="big yellow" id="stat-inside">{{ stats.currently_inside }}</div></div>
+</div>
+
+<div class="cols">
+  <section class="card">
+    <h3>🔍 Detect Number Plate</h3>
+    <div class="drop" id="drop">Drag &amp; drop a vehicle photo or video here<br><span class="small">JPG / PNG / MP4 — or choose a file below</span></div>
+    <p></p>
+    <div class="row">
+      <input type="file" id="file-input" accept="image/*,video/*">
+      <button id="detect-btn" style="flex:0 0 auto">Detect Plate</button>
+      <a class="btn secondary" href="{{ url_for('live') }}" style="flex:0 0 auto">🎥 Live Camera</a>
+    </div>
+    <img class="preview" id="annotated" alt="" style="display:none">
+    <p class="muted small" id="detect-note">Tip: front photo, plate large and sharp = best accuracy. Try the included <b>samples/</b> images first.</p>
+  </section>
+
+  <section>
+    <div class="card">
+      <h3>Detected Number Plate</h3>
+      <div class="plate-display" id="plate-display">— — —</div>
+      <img class="preview" id="crop" alt="" style="display:none;margin-top:12px">
+      <div class="grid" style="margin-top:14px">
+        <div><div class="muted small">Recognised Text</div><div class="big green" id="rec-text" style="font-size:26px">—</div></div>
+        <div><div class="muted small">Confidence</div><div class="big yellow" id="confidence" style="font-size:26px">—</div></div>
+        <div><div class="muted small">Vehicle Status</div><div id="vehicle-status">—</div></div>
+        <div><div class="muted small">Timestamp</div><div id="timestamp">—</div></div>
+      </div>
+      <p class="muted small" id="gate-reason"></p>
+      <div class="barrier-wrap"><div class="barrier" id="barrier"></div></div>
+      <div class="muted small">Barrier simulation — opens only on ALLOWED. Connect a real relay/barrier via the webhook in Settings.</div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h3>📊 Detections — last 7 days</h3>
+      <canvas class="chart" id="daily-chart" width="700" height="190"></canvas>
+    </div>
+  </section>
+</div>
+
+<section class="card" style="margin-top:16px">
+  <h3>🗓 Recent Detections <a href="{{ url_for('logs') }}" style="float:right">View All →</a></h3>
+  <table><thead><tr><th>#</th><th>Plate Number</th><th>Time</th><th>Confidence</th><th>Gate</th><th>Status</th></tr></thead>
+  <tbody id="recent-body">
+  {% for d in recent %}
+    <tr><td>{{ loop.index }}</td><td><b>{{ d.formatted or d.plate }}</b></td>
+    <td>{{ d.created_at }}</td>
+    <td>{{ (d.confidence|string + '%') if d.confidence is not none else '—' }}</td>
+    <td><span class="badge {{ d.gate_decision|lower }}">{{ d.gate_decision }}</span></td>
+    <td><span class="badge {{ d.status|lower }}">{{ '✓ ' if d.status=='Valid' else '' }}{{ d.status }}</span></td></tr>
+  {% else %}<tr><td colspan="6" class="muted">No detections yet — upload a vehicle photo above.</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+{% endblock %}
+{% block scripts %}<script>drawDailyChart({{ stats.daily|tojson }});</script>{% endblock %}

@@ -1,0 +1,49 @@
+{% extends "base.html" %}{% block title %}Settings - Qodora ANPR{% endblock %}
+{% block content %}
+{% if message %}<div class="alert ok">{{ message }}</div>{% endif %}
+{% if not ocr_ready %}<div class="alert">⚠ Tesseract OCR binary not found — see README for Windows install steps, or set TESSERACT_CMD in .env.</div>{% endif %}
+<div class="cols">
+<section class="card">
+  <h3>⚙ System Settings</h3>
+  <form method="post">
+    <label>OCR engine</label>
+    <select name="ocr_engine">
+      <option value="tesseract" {{ 'selected' if settings.ocr_engine=='tesseract' }}>Tesseract (recommended)</option>
+      <option value="easyocr" {{ 'selected' if settings.ocr_engine=='easyocr' }}>EasyOCR (optional, pip install easyocr)</option>
+    </select>
+    <label>Confidence threshold % (below = manual check, barrier stays closed)</label>
+    <input name="confidence_threshold" type="number" min="0" max="100" value="{{ settings.confidence_threshold }}">
+    <label>Duplicate-scan suppression window (seconds)</label>
+    <input name="duplicate_window_sec" type="number" min="0" value="{{ settings.duplicate_window_sec }}">
+    <label>Server camera source (index or RTSP URL)</label>
+    <input name="camera_source" value="{{ settings.camera_source }}">
+    <label><input type="checkbox" name="allow_unknown" style="width:auto" {{ 'checked' if settings.allow_unknown=='1' }}> Allow unknown plates through gate (not recommended)</label>
+    <h3 style="margin-top:18px">🚧 Gate Webhook (real barrier / relay)</h3>
+    <label><input type="checkbox" name="webhook_enabled" style="width:auto" {{ 'checked' if settings.webhook_enabled=='1' }}> Enable webhook</label>
+    <label>Webhook URL (POST JSON: plate, decision, direction, confidence, timestamp)</label>
+    <input name="webhook_url" value="{{ settings.webhook_url }}" placeholder="http://192.168.1.50/gate">
+    <button>Save Settings</button>
+  </form>
+</section>
+<section>
+  <div class="card">
+    <h3>📡 Server Camera</h3>
+    <p class="muted">Status: {{ 'running (' + (camera.source|string) + ')' if camera.running else 'stopped' }}{% if camera.error %} — {{ camera.error }}{% endif %}</p>
+    <form method="post" class="row">
+      <input name="camera_source" value="{{ settings.camera_source }}">
+      <button name="action" value="camera_start" style="flex:0 0 auto">Start</button>
+      <button name="action" value="camera_stop" class="secondary" style="flex:0 0 auto">Stop</button>
+    </form>
+    <p class="muted small">RTSP example: rtsp://user:pass@192.168.1.64:554/stream1 — use your CCTV/NVR values.</p>
+  </div>
+  <div class="card" style="margin-top:16px">
+    <h3>🧹 Demo Data</h3>
+    <p class="muted">Seed vehicles/detections are labelled DEMO. Remove them before real deployment.</p>
+    <form method="post" onsubmit="return confirm('Delete all demo seed data?')">
+      <button name="action" value="clear_demo" class="danger">Clear Demo Data</button>
+    </form>
+    <p class="muted small">Change password: <a href="{{ url_for('change_password') }}">click here</a></p>
+  </div>
+</section>
+</div>
+{% endblock %}
