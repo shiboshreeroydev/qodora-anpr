@@ -1,15 +1,13 @@
-"""Plate localisation with OpenCV.
+"""Plate localisation: YOLO (primary) + classical OpenCV pipeline.
 
-Pipeline order:
-  1. Optional YOLO model (models/plate_yolo.pt + ultralytics installed) --
-     lazy import, only used if the user supplies weights.
-  2. Haar cascade (haarcascade_russian_plate_number.xml from the OpenCV
-     package data, or a copy dropped into models/).
-  3. Classical contour detection: grayscale -> bilateral filter -> Canny
-     edges -> contours filtered by area / aspect ratio / rectangularity,
-     with perspective warp when a clean quadrilateral is found.
-  4. Honest fallback: whole frame as ROI, method reported as "full-frame".
+Engine selection (Settings / DETECTOR_ENGINE env):
+  - "auto" (default): YOLO if weights+runtime are present, else Haar,
+    else contour, else full-frame.
+  - "yolo": YOLO only; if it cannot run or finds nothing, the whole frame
+    is used as ROI and the reason is reported (never faked as YOLO).
+  - "classical": Haar -> contour -> full-frame (v1.0 behaviour).
 
+YOLO details live in anpr/yolo_detector.py (ONNX Runtime, model cached).
 Every result reports which method found the plate; nothing is faked.
 """
 import os
@@ -54,26 +52,15 @@ def _haar_path():
     return bundled if os.path.exists(bundled) else None
 
 
-def _detect_yolo(image):
-    weights = os.path.join(BASE_DIR, "models", "plate_yolo.pt")
-    if not os.path.exists(weights):
-        return None
+def _detect_yolo(image, conf_threshold=0.35):
+    """Return (detections, error). detections sorted best-first, may be []."""
+    from .yolo_detector import YOLOUnavailable, detect_yolo
     try:
-        from ultralytics import YOLO  # lazy: optional dependency
-    except ImportError:
-        return None
-    model = YOLO(weights)
-    results = model.predict(image, verbose=False)
-    best = None
-    for r in results:
-        for box in r.boxes:
-            conf = float(box.conf[0])
-            x1, y1, x2, y2 = [int(v) for v in box.xyxy[0]]
-            if best is None or conf > best[0]:
-                best = (conf, (x1, y1, x2 - x1, y2 - y1))
-    if best:
-        return best[1], "yolo"
-    return None
+        return detect_yolo(image, conf_threshold=conf_threshold), ""
+    except YOLOUnavailable as exc:
+        return [], str(exc)
+    except Exception as exc:  # never crash the pipeline on YOLO problems
+        return [], f"YOLO error: {exc}"
 
 
 def _detect_haar(gray):
@@ -127,31 +114,52 @@ def _detect_contours(image, gray):
     return None
 
 
-def detect_plate(image):
-    """Return dict(bbox, roi, method) or None if image is empty.
+def detect_plate(image, engine=None, yolo_confidence=None):
+    """Return dict(bbox, roi, rois, method, yolo_confidence, detections)
+    or None if image is empty.
 
     bbox is (x, y, w, h) in the original image; roi is the (possibly
-    perspective-warped) plate crop ready for OCR.
+    perspective-warped) plate crop ready for OCR. engine is
+    "auto" | "yolo" | "classical" (default: DETECTOR_ENGINE env or auto);
+    yolo_confidence is the YOLO threshold 0..1 (default:
+    YOLO_CONFIDENCE env or 0.35).
     """
     if image is None or image.size == 0:
         return None
     h_img, w_img = image.shape[:2]
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    engine = (engine or os.environ.get("DETECTOR_ENGINE") or "auto").lower()
+    if engine not in ("auto", "yolo", "classical"):
+        engine = "auto"
+    if yolo_confidence is None:
+        try:
+            yolo_confidence = float(os.environ.get("YOLO_CONFIDENCE", 0.35))
+        except ValueError:
+            yolo_confidence = 0.35
 
-    found = _detect_yolo(image)
-    quad = None
-    if not found:
+    detections, yolo_error = [], ""
+    found, quad = None, None
+    if engine in ("auto", "yolo"):
+        detections, yolo_error = _detect_yolo(image, yolo_confidence)
+        if detections:
+            found = (detections[0]["bbox"], "yolo")
+        elif not yolo_error:
+            yolo_error = (f"YOLO ran but found no plate above confidence "
+                          f"{yolo_confidence:g}")
+    if not found and engine in ("auto", "classical"):
         found = _detect_haar(gray)
-    if not found:
-        contour_found = _detect_contours(image, gray)
-        if contour_found:
-            bbox, method, quad = contour_found
-            found = (bbox, method)
+        if not found:
+            contour_found = _detect_contours(image, gray)
+            if contour_found:
+                bbox, method, quad = contour_found
+                found = (bbox, method)
     if not found:
         # Honest fallback: OCR the whole frame (works for close-up plate
         # photos); the method name says exactly what happened.
         return {"bbox": (0, 0, w_img, h_img), "roi": image.copy(),
-                "rois": [image.copy()], "method": "full-frame"}
+                "rois": [image.copy()], "method": "full-frame",
+                "yolo_confidence": None, "detections": detections,
+                "yolo_error": yolo_error, "engine": engine}
 
     (x, y, w, h), method = found
     x, y = max(0, x), max(0, y)
@@ -163,15 +171,39 @@ def detect_plate(image):
         roi = image[y:y + h, x:x + w].copy()
     # Also offer a padded crop: Haar/contour boxes can clip the top line of
     # two-line plates. OCR tries both and keeps the best read.
-    pad_x, pad_y = int(w * 0.06), int(h * 0.22)
-    px, py = max(0, x - pad_x), max(0, y - pad_y)
-    pw = min(w + 2 * pad_x, w_img - px)
-    ph = min(h + 2 * pad_y, h_img - py)
     rois = [roi]
-    if (pw, ph) != (w, h):
-        rois.append(image[py:py + ph, px:px + pw].copy())
+    if method == "yolo":
+        # YOLO boxes can clip plate edges (measured on close-ups: last
+        # digits cut at tight crop). Offer expanded crops too; OCR voting
+        # keeps the best read. Reported/annotated bbox stays the YOLO box.
+        seen = {roi.shape}
+        for frac in (0.25, 0.40):
+            ex, ey = int(w * frac), int(h * frac)
+            crop = image[max(0, y - ey):min(h_img, y + h + ey),
+                         max(0, x - ex):min(w_img, x + w + ex)]
+            if crop.size and crop.shape not in seen:
+                seen.add(crop.shape)
+                rois.append(crop.copy())
+    else:
+        pad_x, pad_y = int(w * 0.06), int(h * 0.22)
+        px, py = max(0, x - pad_x), max(0, y - pad_y)
+        pw = min(w + 2 * pad_x, w_img - px)
+        ph = min(h + 2 * pad_y, h_img - py)
+        if (pw, ph) != (w, h):
+            rois.append(image[py:py + ph, px:px + pw].copy())
+    # Extra YOLO plates: offer their crops to OCR too (best plate is first).
+    for det in detections[1:4]:
+        dx_, dy_, dw, dh = det["bbox"]
+        crop = image[max(0, dy_):dy_ + dh, max(0, dx_):dx_ + dw]
+        if crop.size:
+            rois.append(crop.copy())
     return {"bbox": (x, y, w, h), "roi": roi, "rois": rois,
-            "method": method}
+            "method": method,
+            "yolo_confidence": (detections[0]["confidence"]
+                                if method == "yolo" and detections
+                                else None),
+            "detections": detections, "yolo_error": yolo_error,
+            "engine": engine}
 
 
 def annotate(image, bbox, label=""):

@@ -38,6 +38,8 @@ DEFAULT_SETTINGS = {
     "webhook_enabled": "0",
     "webhook_url": "",
     "allow_unknown": "0",
+    "detector_engine": "auto",
+    "yolo_confidence_threshold": "0.35",
 }
 
 # Demo registry rows (clearly labelled, deletable in the UI / Settings).
