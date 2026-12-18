@@ -11,28 +11,31 @@
 |---|---|
 | ![Indian plate sample](samples/car_india_KA01MJ7284.jpg) | ![Bangladesh plate sample](samples/car_bd_dhaka_metro_ga.jpg) |
 
-Real-world ANPR system for parking / gate / society entry: **Python + OpenCV +
-Flask + SQLite**, dark navy neon dashboard (Camera ONLINE, detected plate
+**v1.1.0 — now with a real YOLO plate-detection model** (see YOLO section).
+
+Real-world ANPR system for parking / gate / society entry: **Python + YOLO +
+OpenCV + Flask + SQLite**, dark navy neon dashboard (Camera ONLINE, detected plate
 display, recognised text, confidence, vehicle status, timestamp, recent
 detections). Built for Qodora Software Solution Service Ltd.
 
-**Honest accuracy note up front:** this is a classical computer-vision system
-(Haar cascade + contour detection + Tesseract OCR), not a trained deep-learning
-ANPR. It works well when the plate is large, sharp, front-facing and well lit
-(gate camera at 2–6 m). It will struggle with distant, angled, blurry, dirty
-or night plates. An optional YOLO hook is included (below) if you later train
-/ buy a plate-detection model. Confidence is always Tesseract's real number —
-never faked; if OCR is unavailable the UI shows “—” and tells you why.
+**Honest accuracy note up front:** plate *localisation* is a trained YOLOv8n
+model (below) with a classical OpenCV fallback (Haar + contours); plate *text*
+is Tesseract OCR. It works well when the plate is large, sharp, front-facing
+and well lit (gate camera at 2–6 m). It will still struggle with distant,
+angled, blurry, dirty or night plates, and OCR can misread similar characters.
+Both confidences (YOLO + Tesseract) are the models' real numbers — never
+faked; if YOLO/OCR is unavailable the UI says why and falls back honestly.
 
 ---
 
 ## Features
 
-- **Detection pipeline (OpenCV):** grayscale → bilateral filter → Canny edges →
-  contour filtering (area / aspect ratio / rectangularity) + perspective warp,
-  Haar cascade fallback (`haarcascade_russian_plate_number.xml`, bundled with
-  OpenCV or drop a copy in `models/`), optional YOLO weights hook, annotated
-  image with green plate box + plate crop saved to `uploads/`.
+- **Detection (YOLO + OpenCV):** YOLOv8n plate detector via ONNX Runtime
+  (CPU, model cached, NMS, multiple plates, configurable confidence) with
+  classical fallback — Haar cascade, then contour detection (grayscale →
+  bilateral → Canny → area/aspect/rectangularity + perspective warp), then
+  honest full-frame. Engine selectable in Settings: Auto / YOLO only /
+  Classical only. Annotated image + plate crop saved to `uploads/`.
 - **OCR:** pytesseract (`--psm 7`, A–Z/0–9 whitelist, multi-preprocess voting,
   real confidence from `image_to_data`), optional EasyOCR engine (Settings).
   Position-aware correction (O↔0, I↔1, S↔5, B↔8…) and format validation for
@@ -103,13 +106,40 @@ POSTs JSON: `{"plate", "decision", "direction", "confidence", "timestamp",
 `decision == "ALLOWED"`. If the webhook fails, the UI reports the failure —
 it is never shown as sent when it wasn't.
 
-## Optional accuracy upgrades
+## YOLO plate detector (v1.1.0)
 
-- **EasyOCR:** `pip install easyocr` (large), then Settings → OCR engine =
-  EasyOCR. Often better on difficult plates, slower on CPU.
-- **YOLO plate detector:** train/obtain a plate-detection model, save weights
-  as `models/plate_yolo.pt`, `pip install ultralytics`. The detector uses it
-  automatically when present; otherwise Haar/contour pipeline runs.
+Real pretrained model: **[joker5914/yolov8n-license-plate](https://huggingface.co/joker5914/yolov8n-license-plate)**
+— YOLOv8n fine-tuned on `keremberke/license-plate-object-detection`, single
+`license_plate` class, 640×640 input, author's reported mAP50 0.983.
+Licence: **AGPL-3.0**. Because AGPL-3.0 is copyleft, the weights are **not
+bundled** in this repo/zip; they are downloaded from the official Hugging Face
+page (pinned revision) and SHA256-verified. Full attribution, sizes and
+hashes: [`models/README.md`](models/README.md).
+
+**Enable it (one time):**
+
+- Windows: double-click **`install_yolo.bat`** — installs ONNX Runtime into
+  `.venv` and downloads/verifies `models/plate_yolo.onnx` (12.3 MB), or
+- Settings page → **Download YOLO model** (weights only; runtime still needs
+  `install_yolo.bat` / `pip install -r requirements-yolo.txt`), or
+- `python download_model.py` + `pip install -r requirements-yolo.txt`
+  (`--pt` downloads the PyTorch variant instead, needs `ultralytics`).
+
+Then Settings → detector engine = **Auto** (default: YOLO first, classical
+fallback) and YOLO confidence threshold (default 0.35). The Settings page and
+`/api/health` show live YOLO status; detect results include `method`,
+`yolo_confidence` and all `yolo_detections`. If weights/runtime are missing,
+detection falls back to Haar/contour and the UI reports why — never faked.
+
+**Speed (measured, CPU):** ~65–130 ms per image for YOLO detection in our VM
+test; a typical Windows PC should be similar. OCR (Tesseract, multi-variant
+voting) is the slower part, ~2–5 s per image. **Limits:** YOLO finds the
+plate box, Tesseract still reads the text — distant/angled/night/blurry
+plates can still misread; test with your real camera (2–6 m, front-facing,
+good light).
+
+- **EasyOCR (optional OCR upgrade):** `pip install easyocr` (large), then
+  Settings → OCR engine = EasyOCR. Often better on difficult plates, slower.
 
 ## API examples
 
@@ -137,7 +167,11 @@ binary is present; otherwise they skip with a clear reason.
 ```
 app.py                  Flask app: pages, API, pipeline orchestration
 config.py               .env configuration
-anpr/detector.py        OpenCV plate localisation (YOLO?/Haar/contour)
+anpr/detector.py        Engine selection: YOLO -> Haar -> contour -> full-frame
+anpr/yolo_detector.py   YOLOv8n ONNX/.pt inference, NMS, status (cached model)
+download_model.py       Fetch + SHA256-verify YOLO weights from Hugging Face
+install_yolo.bat        Windows one-click YOLO runtime + model install
+models/README.md        Model source, licence (AGPL-3.0), hashes, attribution
 anpr/ocr.py             Tesseract / EasyOCR engines, real confidence
 anpr/plates.py          IN + BD plate correction & validation
 anpr/database.py        SQLite: users, vehicles, detections, settings
@@ -155,7 +189,8 @@ uploads/                Annotated images + plate crops
 | Problem | Fix |
 |---|---|
 | “Tesseract OCR not found” | Install Tesseract + PATH (above), reopen terminal, or set `TESSERACT_CMD` in `.env` |
-| Plate detected but text wrong/empty | Move camera closer, front angle, more light; try plate close-up photo; consider EasyOCR/YOLO |
+| Plate detected but text wrong/empty | Move camera closer, front angle, more light; try plate close-up photo; consider EasyOCR |
+| YOLO not active / “weights not downloaded” | Run `install_yolo.bat`, or Settings → Download YOLO model + `pip install -r requirements-yolo.txt`; check Settings YOLO status card |
 | Webcam black in browser | Allow camera permission; use `http://127.0.0.1:5000` (browsers block camera on plain HTTP LAN IPs — use HTTPS/reverse proxy for LAN access) |
 | RTSP won't open | Test the URL in VLC first; check user/pass/port/stream path; use sub-stream |
 | Port 5000 busy | Set `PORT=5001` in `.env` |
@@ -171,7 +206,10 @@ Tesseract OCR ইনস্টল করে `C:\Program Files\Tesseract-OCR` PATH
 ছবি/ভিডিও আপলোড, ওয়েবক্যাম লাইভ স্ক্যান, CCTV (RTSP) ক্যামেরা, গাড়ির
 হোয়াইটলিস্ট/ব্ল্যাকলিস্ট, গেট ALLOWED/DENIED সিদ্ধান্ত, IN/OUT লগ, CSV এক্সপোর্ট
 — সবই আছে। ভারতীয় (KA01MJ7284) ও বাংলাদেশি (Dhaka Metro-GA-11-1234) দুই ধরনের
-প্লেটই সাপোর্ট করে। মনে রাখবেন: প্লেট বড়, সোজা ও আলোতে থাকলে রেজাল্ট ভালো হবে;
-দূরের/বাঁকা/ঝাপসা প্লেটে ভুল হতে পারে — এটি ক্লাসিক OpenCV+Tesseract সিস্টেম,
-প্রশিক্ষিত AI মডেল নয় (চাইলে পরে YOLO মডেল যোগ করার ব্যবস্থা রাখা আছে)।
-ডেমো ডেটা Settings থেকে মুছে ফেলুন আসল ব্যবহারের আগে।
+প্লেটই সাপোর্ট করে। **v1.1.0-তে আসল YOLO মডেল যোগ হয়েছে** (YOLOv8n,
+Hugging Face থেকে ডাউনলোড হয়): Windows-এ একবার **`install_yolo.bat`**
+ডাবল-ক্লিক করলেই ONNX Runtime + মডেল (12.3 MB, SHA256 যাচাইসহ) বসে যাবে;
+Settings পেজে YOLO status দেখা যাবে। মনে রাখবেন: প্লেট বড়, সোজা ও আলোতে
+থাকলে রেজাল্ট ভালো হবে; দূরের/বাঁকা/ঝাপসা প্লেটে ভুল হতে পারে — YOLO প্লেট
+খুঁজে দেয়, লেখা পড়ে Tesseract OCR। ডেমো ডেটা Settings থেকে মুছে ফেলুন আসল
+ব্যবহারের আগে।

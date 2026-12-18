@@ -6,5 +6,5 @@ pytesseract>=0.3.10,<0.4
 python-dotenv>=1.0,<2.0
 # Optional (only if you select EasyOCR in Settings):
 # easyocr
-# Optional (only if you drop a YOLO plate model in models/plate_yolo.pt):
-# ultralytics
+# YOLO plate detection (v1.1.0): see requirements-yolo.txt + install_yolo.bat
+# (onnxruntime + model download; kept separate so base install stays light)

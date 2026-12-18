@@ -22,6 +22,7 @@ from anpr.database import Database
 from anpr.detector import annotate, detect_plate
 from anpr.gate import decide, fire_webhook, is_duplicate, next_direction
 from anpr.ocr import OCRUnavailable, read_plate, tesseract_available
+from anpr.yolo_detector import yolo_status
 
 app = Flask(__name__)
 app.config.from_object(Config)
@@ -88,7 +89,10 @@ def change_password():
 def process_image(image, source="upload"):
     """Detect -> OCR -> gate decision -> log. Returns result dict."""
     settings = db.get_settings()
-    found = detect_plate(image)
+    found = detect_plate(
+        image, engine=settings.get("detector_engine", "auto"),
+        yolo_confidence=float(
+            settings.get("yolo_confidence_threshold") or 0.35))
     if found is None:
         return {"ok": False, "error": "Empty or unreadable image."}
     bbox, roi, method = found["bbox"], found["roi"], found["method"]
@@ -149,6 +153,11 @@ def process_image(image, source="upload"):
         "detection_id": detection_id or (duplicate["id"] if duplicate
                                          else None),
         "method": method, "ocr_engine": ocr["engine"],
+        "yolo_confidence": found.get("yolo_confidence"),
+        "yolo_detections": found.get("detections", []),
+        "yolo_error": found.get("yolo_error", ""),
+        "detector_engine": found.get("engine", "auto"),
+        "bbox": list(bbox),
         "ocr_error": ocr_error, "low_confidence": low_confidence,
         "vehicle": vehicle, "webhook": webhook_detail,
         "annotated_image": f"/uploads/{annotated_name}",
@@ -177,7 +186,10 @@ def process_video(path):
         if frame_no % step == 0:
             scanned += 1
             settings = db.get_settings()
-            found = detect_plate(frame)
+            found = detect_plate(
+                frame, engine=settings.get("detector_engine", "auto"),
+                yolo_confidence=float(
+                    settings.get("yolo_confidence_threshold") or 0.35))
             if found:
                 try:
                     ocr = read_plate(
@@ -213,7 +225,7 @@ def dashboard():
         "dashboard.html", stats=db.stats(),
         recent=db.list_detections(limit=8),
         ocr_ready=tesseract_available(app.config.get("TESSERACT_CMD")),
-        settings=db.get_settings())
+        yolo=yolo_status(), settings=db.get_settings())
 
 
 @app.route("/live")
@@ -280,6 +292,9 @@ def settings_page():
                 {"camera_source": request.form.get("camera_source", "0")})
             _ok, message = camera.start(
                 request.form.get("camera_source", "0"))
+        elif action == "download_yolo":
+            from download_model import download as download_yolo_model
+            _ok, message = download_yolo_model()
         elif action == "camera_stop":
             _ok, message = camera.stop()
         else:
@@ -295,11 +310,15 @@ def settings_page():
                 "webhook_url": request.form.get("webhook_url", ""),
                 "allow_unknown":
                     "1" if request.form.get("allow_unknown") else "0",
+                "detector_engine":
+                    request.form.get("detector_engine", "auto"),
+                "yolo_confidence_threshold":
+                    request.form.get("yolo_confidence_threshold", "0.35"),
             })
             message = "Settings saved."
     return render_template(
         "settings.html", settings=db.get_settings(), message=message,
-        camera=camera.status(),
+        camera=camera.status(), yolo=yolo_status(),
         ocr_ready=tesseract_available(app.config.get("TESSERACT_CMD")))
 
 
@@ -371,11 +390,22 @@ def api_camera_snapshot():
 # ----------------------------------------------------------------- API
 @app.route("/api/health")
 def api_health():
-    return jsonify(status="ok", service="qodora-anpr", version="1.0.0",
+    return jsonify(status="ok", service="qodora-anpr", version="1.1.0",
                    tesseract=tesseract_available(
                        app.config.get("TESSERACT_CMD")),
+                   yolo=yolo_status(),
                    camera=camera.status(),
                    time=datetime.now().isoformat(timespec="seconds"))
+
+
+@app.route("/api/yolo/download", methods=["POST"])
+@login_required
+def api_yolo_download():
+    """Download + SHA256-verify the YOLO weights from Hugging Face."""
+    from download_model import download as download_yolo_model
+    ok, message = download_yolo_model()
+    return jsonify(ok=ok, message=message, yolo=yolo_status()), \
+        (200 if ok else 502)
 
 
 @app.route("/api/detect", methods=["POST"])

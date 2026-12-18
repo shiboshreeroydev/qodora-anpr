@@ -1,0 +1,6 @@
+# YOLO plate detection runtime (v1.1.0) - CPU, no PyTorch needed.
+# Install:  pip install -r requirements-yolo.txt
+# Then download weights:  python download_model.py
+onnxruntime>=1.17,<2.0
+# Alternative .pt path only (large, pulls PyTorch):
+# ultralytics>=8.0

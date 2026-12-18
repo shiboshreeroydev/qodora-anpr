@@ -23,3 +23,7 @@ class Config:
     # logging in. Leave empty to require login for the API too.
     API_KEY = os.environ.get("API_KEY", "")
     MAX_CONTENT_LENGTH = 64 * 1024 * 1024  # 64 MB uploads (video)
+    # Detector engine fallback if settings DB has no value:
+    # auto | yolo | classical   (Settings page overrides this)
+    DETECTOR_ENGINE = os.environ.get("DETECTOR_ENGINE", "auto")
+    YOLO_CONFIDENCE = float(os.environ.get("YOLO_CONFIDENCE", "0.35"))
